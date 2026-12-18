@@ -1,9 +1,13 @@
-"""Profiles (one per Chameleon site) and optional defaults.
+"""Profiles (one per site) and optional defaults.
 
-A profile is an OpenStack RC file stored in the config directory, e.g.
-``~/.config/cctl/uc.sh``. The file is parsed, never sourced, so it does not
-need to be executable and cannot run arbitrary shell. Optional defaults live
-in ``~/.config/cctl/config.toml``.
+A Chameleon profile is an OpenStack RC file stored in the config directory,
+e.g. ``~/.config/cctl/uc.sh``. The file is parsed, never sourced, so it does
+not need to be executable and cannot run arbitrary shell.
+
+A CloudLab profile is a small TOML file, e.g. ``~/.config/cctl/cloudlab.toml``
+with ``provider = "cloudlab"`` (see ``cloudlab.toml.example``).
+
+Optional defaults live in ``~/.config/cctl/config.toml``.
 """
 
 from __future__ import annotations
@@ -19,6 +23,9 @@ from .errors import CctlError
 
 ENV_CONFIG_DIR = "CCTL_CONFIG_DIR"
 DEFAULT_CONFIG_DIR = Path.home() / ".config" / "cctl"
+
+# Portals that speak the Emulab Portal API; all handled by the same client.
+CLOUDLAB_PROVIDERS = ("cloudlab", "powder", "emulab")
 
 _RC_LINE = re.compile(r"^\s*(?:export\s+)?(OS_[A-Z0-9_]+)\s*=\s*(.*?)\s*$")
 
@@ -62,6 +69,8 @@ class Profile:
     name: str
     path: Path
     env: dict[str, str] = field(default_factory=dict)
+    kind: str = "chameleon"  # "chameleon" (OpenStack RC file) or "cloudlab" (Portal API token)
+    settings: dict = field(default_factory=dict)
 
     @property
     def auth_url(self) -> str:
@@ -73,10 +82,14 @@ class Profile:
 
     @property
     def slug(self) -> str:
+        if self.kind != "chameleon":
+            return self.name.lower()
         return site_slug(self.auth_url, self.region)
 
     @property
     def auth_type(self) -> str:
+        if self.kind != "chameleon":
+            return "token"
         return self.env.get("OS_AUTH_TYPE", "password")
 
     @property
@@ -84,6 +97,8 @@ class Profile:
         return self.slug.startswith("kvm")
 
     def validate(self) -> None:
+        if self.kind != "chameleon":
+            return  # the token is checked when it is first read
         if not self.auth_url:
             raise CctlError(f"profile '{self.name}': OS_AUTH_URL missing in {self.path}")
         if self.auth_type == "v3applicationcredential":
@@ -123,8 +138,9 @@ def load_profiles(directory: Path | None = None) -> list[Profile]:
     if not directory.is_dir():
         raise CctlError(
             f"config directory not found: {directory}",
-            hint="Download an application-credential RC file per site from the Chameleon portal "
-            f"(Identity → Application Credentials) and save it as {directory}/<site>.sh, e.g. uc.sh, tacc.sh.",
+            hint="Chameleon: download an application-credential RC file per site from the portal "
+            f"(Identity → Application Credentials) and save it as {directory}/<site>.sh, e.g. uc.sh, tacc.sh. "
+            f"CloudLab: create {directory}/cloudlab.toml (see cloudlab.toml.example).",
         )
     profiles: list[Profile] = []
     for p in sorted(directory.glob("*.sh")):
@@ -132,10 +148,22 @@ def load_profiles(directory: Path | None = None) -> list[Profile]:
         if "OS_AUTH_URL" not in env:
             continue
         profiles.append(Profile(name=p.stem, path=p, env=env))
+    for p in sorted(directory.glob("*.toml")):
+        if p.name == "config.toml":
+            continue
+        try:
+            data = tomllib.loads(p.read_text())
+        except tomllib.TOMLDecodeError as exc:
+            raise CctlError(f"cannot parse {p}: {exc}")
+        provider = str(data.get("provider", "")).lower()
+        if provider not in CLOUDLAB_PROVIDERS:
+            continue
+        profiles.append(Profile(name=p.stem, path=p, kind="cloudlab", settings=data))
     if not profiles:
         raise CctlError(
-            f"no RC files (*.sh with OS_AUTH_URL) found in {directory}",
-            hint="Save the Chameleon RC files as uc.sh / tacc.sh in that directory.",
+            f"no site profiles found in {directory}",
+            hint="Chameleon: save the RC files as uc.sh / tacc.sh there. "
+            "CloudLab: create cloudlab.toml with provider = \"cloudlab\" (see cloudlab.toml.example).",
         )
     return profiles
 

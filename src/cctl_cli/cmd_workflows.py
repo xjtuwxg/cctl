@@ -19,6 +19,9 @@ def register(sub, parents):
     p = sub.add_parser("up", parents=parents, help="one shot: reserve a node, launch a server, attach a public IP")
     add_lease_args(p)
     add_server_args(p, shared=False)
+    from .cmd_cloudlab import add_experiment_args
+
+    add_experiment_args(p)
     p.set_defaults(func=cmd_up)
 
     p = sub.add_parser("down", parents=parents, help="tear down: delete the lease's servers, release IPs, delete the lease")
@@ -49,6 +52,10 @@ def cmd_status(ctx, args):
 
 def cmd_up(ctx, args):
     site = ctx.one_site()
+    if site.kind == "cloudlab":
+        from . import cmd_cloudlab
+
+        return cmd_cloudlab.create(ctx, site, args, wait=True, with_servers=True)
     if not (args.node_type or args.node or args.properties):
         raise CctlError("say what to reserve: --type NODE_TYPE (see 'cctl nodes') or --node NAME")
     start, end = plan_window(ctx, args)
@@ -84,6 +91,10 @@ def cmd_up(ctx, args):
 def cmd_down(ctx, args):
     sites = ctx.sites()
     site, lease = resolve_lease(sites, args.lease, ctx.out.warn)
+    if site.kind == "cloudlab":
+        from . import cmd_cloudlab
+
+        return cmd_cloudlab.down(ctx, site, lease, args)
     name = lease.get("name") or lease["id"]
     # Servers that belong to this lease: same name, or name prefix, on that site.
     victims = [r for r in all_servers([site], ctx.out.warn)

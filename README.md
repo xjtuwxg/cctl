@@ -1,11 +1,13 @@
-# cctl — Chameleon Cloud from the command line
+# cctl — research testbeds from the command line
 
-`cctl` manages [Chameleon Cloud](https://www.chameleoncloud.org/) from any directory:
-find free hardware, reserve it, launch bare-metal servers, attach public IPs, keep leases
-alive, tear everything down, and run the usual post-boot SSH chores.
+`cctl` manages [Chameleon Cloud](https://www.chameleoncloud.org/) and
+[CloudLab](https://www.cloudlab.us/) from any directory: find free hardware, reserve it,
+launch bare-metal servers, attach public IPs, keep leases alive, tear everything down, and
+run the usual post-boot SSH chores. The PyPI package is called **`cctl-cli`** (the name
+`cctl` belongs to an unrelated project there); the command it installs is `cctl`.
 
-It talks to the OpenStack and Blazar APIs directly through `openstacksdk` and
-`python-blazarclient`. There is no `source openrc.sh` step and no dependency on the
+On Chameleon it talks to the OpenStack and Blazar APIs directly through `openstacksdk` and
+`python-blazarclient`; on CloudLab it uses the Portal REST API (see [CloudLab](#cloudlab)). There is no `source openrc.sh` step and no dependency on the
 `openstack` CLI: each command runs against every configured site in parallel, or the one
 you pick with `-s`. Every command accepts `--json`, so an LLM agent can drive it
 (see [AGENTS.md](AGENTS.md)).
@@ -23,15 +25,21 @@ cctl ssh me@IP tunnel -L 8888 -L 6006
 
 ## Install
 
-Requires Python 3.11+. The recommended way is [uv](https://docs.astral.sh/uv/), which
-installs `cctl` into its own isolated environment and links it into `~/.local/bin`:
+Requires Python 3.11+. From PyPI, into an isolated environment:
+
+```sh
+uv tool install cctl-cli      # or: pipx install cctl-cli / pip install cctl-cli
+cctl --version
+```
+
+For development, install a checkout in editable mode:
 
 ```sh
 git clone https://github.com/xjtuwxg/cctl.git
 uv tool install --editable ./cctl
 ```
 
-`--editable` makes edits under `src/cctl/` take effect immediately; use
+`--editable` makes edits under `src/cctl_cli/` take effect immediately; use
 `uv tool install --force` to reinstall. Any of these also work:
 
 ```sh
@@ -74,6 +82,52 @@ access. With a credential that lacks `reader`, `cctl leases` falls back to recon
 your leases from the host allocation table (IDs and end dates, but no names) and
 `leases create / renew / delete` are refused by the API.
 
+## CloudLab
+
+CloudLab is driven through its [Portal API](https://gitlab.flux.utah.edu/emulab/portal-api).
+Create `~/.config/cctl/cloudlab.toml` from [cloudlab.toml.example](cloudlab.toml.example):
+
+```toml
+provider = "cloudlab"
+project = "MyProject"
+token_file = "cloudlab.token"
+```
+
+Get the token at <https://www.cloudlab.us>: click your name (top right) → **Portal API
+Token**, save the file next to the profile and `chmod 600` it. A token lasts about two
+months; `cctl config check` shows when it expires and `cctl config refresh-token` swaps it
+for a new one.
+
+The same commands work, with CloudLab's model mapped onto cctl's words:
+
+| cctl | CloudLab |
+| --- | --- |
+| lease | an experiment: it has a start and an expiry, and it owns the nodes |
+| server | one node of an experiment, named `EXPERIMENT:NODE`, with its public hostname |
+| `up -t TYPE -c N -d 16h -n NAME` | start an experiment from a profile (default `PortalProfiles/small-lan`), wait until it is ready and SSH answers |
+| `leases create --start '+2h' …` | schedule an experiment for later |
+| `leases renew NAME -d 2d --reason "…"` | request an extension; long ones are reviewed by staff |
+| `down NAME` / `leases delete NAME` | terminate the experiment |
+| `servers reboot NAME:node0 [--hard]` | reboot or power-cycle a node |
+| `reservations search / create / list / delete` | advance reservations (CloudLab only) |
+
+```sh
+cctl up -s cloudlab -t c220g5 -c 2 -d 16h -n exp1 -i UBUNTU24-64-STD
+cctl leases renew exp1 -d 1d --reason "runs still in progress"
+cctl reservations search -s cloudlab -t d430 -c 4 --cluster emulab -d 2d   # earliest free slot
+cctl down exp1
+```
+
+`-t` and `-c` become the profile parameters `phystype` and `nodeCount`, `-i` becomes
+`osImage` (a bare name is expanded to the `emulab-ops` image URN), and `--param KEY=VALUE`
+sets any other parameter. Use `--profile PROJECT/NAME` for your own profile. Without `-d`
+the portal applies its default experiment length.
+
+Not available on CloudLab: `nodes` (the API has no hardware inventory; use
+`reservations search` or the portal's resource page), `ips`, `images`, `keys` and
+`servers create/delete` (an experiment boots and frees its own nodes). `cctl ssh` works
+with CloudLab hosts as with any other; pass your CloudLab user, e.g. `cctl ssh me@HOST gpu`.
+
 ## Commands
 
 | Command | What it does |
@@ -97,7 +151,8 @@ your leases from the host allocation table (IDs and end dates, but no names) and
 | `ips` | Floating IPs: `list`, `create`, `attach SERVER [IP]`, `detach IP`, `release IP` |
 | `images` | Images, filtered by `-f` (default `CC-`) |
 | `keys` | SSH keypairs |
-| `config` | `list`, `path`, `check` |
+| `reservations` | CloudLab advance reservations: `list`, `search`, `create`, `delete` |
+| `config` | `list`, `path`, `check`, `refresh-token` (CloudLab) |
 | `ssh [USER@]HOST …` | `adduser`, `addkey`, `fish`, `nopasswd`, `sudo`, `status`, `gpu`, `tunnel`, `run -- CMD` |
 
 Flags accepted by every command, before or after it: `-s SITE` (one site, a comma list, or
@@ -157,10 +212,12 @@ read from the terminal and sent over stdin to `sudo -S`, never placed on a comma
 ## Layout
 
 ```
-src/cctl/
+src/cctl_cli/   (the import package; the command is `cctl`)
   cli.py          argument parsing, site selection, error handling
-  config.py       RC-file profiles and config.toml defaults
+  config.py       site profiles (RC files, cloudlab .toml) and config.toml defaults
   cloud.py        Site: openstacksdk connection + Blazar client, policy-error translation
+  cloudlab.py     CloudLabSite: Portal API client, experiments shaped as leases/servers
+  cmd_cloudlab.py CloudLab side of up/down/leases create, and `reservations`
   hardware.py     node inventory, public catalogue merge, availability windows
   leases.py       lease helpers (+ allocation fallback when the lease API is denied)
   servers.py      servers and floating IPs
@@ -179,4 +236,18 @@ Read-only commands (`nodes`, `leases`, `servers`, `images`, `keys`, `status`,
 direct port of the original Bash script's remote scripts. Lease creation and renewal,
 server creation, floating IP attachment, `up` and `down` were developed against the API
 documentation and `--dry-run`, but have not yet been run end to end with a credential that
-has the required Blazar roles. Please open an issue if one of them misbehaves.
+has the required Blazar roles. The CloudLab provider was written against the Portal API's
+OpenAPI description and is covered by tests that use a fake API server; it has not yet
+been run against the live portal. Please open an issue if something misbehaves.
+
+## Releasing
+
+```sh
+uv run --group dev pytest       # tests
+uv build                        # dist/cctl_cli-X.Y.Z{.tar.gz,-py3-none-any.whl}
+uv publish                      # needs a PyPI token; or publish a GitHub release
+```
+
+Bump `__version__` in `src/cctl_cli/__init__.py` first. Publishing a GitHub release runs
+[.github/workflows/publish.yml](.github/workflows/publish.yml), which uploads through PyPI
+trusted publishing once the project is registered there (see the comment in that file).

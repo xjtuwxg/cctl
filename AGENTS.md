@@ -11,8 +11,8 @@
    request, then run it for real.
 4. **Name things.** Pass `-n NAME` to `up` so the lease and server share a name; `down NAME`
    then removes both.
-5. **Pick a site explicitly** (`-s uc` / `-s tacc`) for anything that creates resources.
-   Read commands default to all sites.
+5. **Pick a site explicitly** (`-s uc` / `-s tacc` / `-s cloudlab`) for anything that creates
+   resources. Read commands default to all sites.
 
 ## Recipes
 
@@ -67,6 +67,28 @@ Tear down:
 ```sh
 cctl down exp1 -y --json
 ```
+
+## CloudLab sites
+
+A site whose `provider` is `cloudlab` (see `cctl config list --json`) uses the same commands;
+a lease is an experiment and a server is one of its nodes (`EXPERIMENT:NODE`).
+
+```sh
+cctl up -s cloudlab -t c220g5 -c 2 -d 16h -n exp1 --dry-run --json   # shows the API request
+cctl up -s cloudlab -t c220g5 -c 2 -d 16h -n exp1 --json
+# result: {"lease": {...}, "server": {..., "ssh": "user@host"}, "servers": [...]}
+cctl leases renew exp1 -d 1d --reason "runs still in progress" --json
+cctl reservations search -s cloudlab -t d430 -c 4 --cluster emulab -d 2d --json
+cctl down exp1 -y --json
+```
+
+- `nodes`, `ips`, `images`, `keys`, `servers create|delete|wait` are Chameleon only and exit
+  with code 1 when pointed at a CloudLab site.
+- Exit code 3 on CloudLab means the Portal API token is missing, expired or revoked: stop
+  and ask the user to download a new one (`cctl config check` shows the expiry;
+  `cctl config refresh-token -s cloudlab` renews a still-valid token).
+- Long extensions are not granted automatically; the lease's `end` in the reply is what
+  was actually granted.
 
 ## Things to know
 

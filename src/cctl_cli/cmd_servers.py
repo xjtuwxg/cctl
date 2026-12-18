@@ -95,6 +95,9 @@ def cmd_list(ctx, args):
 
 def cmd_show(ctx, args):
     site, server = find_server(ctx.sites(), args.server, ctx.out.warn)
+    if site.kind == "cloudlab":
+        ctx.out.obj(server)
+        return
     if ctx.out.as_json:
         data = server.to_dict()
         data["site"] = site.name
@@ -166,6 +169,9 @@ def launch(ctx, site, args, reservation_id, name):
 
 def cmd_create(ctx, args):
     site = ctx.one_site()
+    if site.kind == "cloudlab":
+        raise CctlError("CloudLab has no separate server step: an experiment boots its own nodes",
+                        hint=f"use: cctl up -s {site.name} -t TYPE -c N -n NAME   (or cctl leases create ...)")
     reservation_id, lease = _resolve_reservation(ctx, site, args)
     name = args.name or (lease or {}).get("name") or f"cctl-{site.name}"
     row = launch(ctx, site, args, reservation_id, name)
@@ -181,6 +187,9 @@ def cmd_create(ctx, args):
 
 def cmd_delete(ctx, args):
     site, server = find_server(ctx.sites(), args.server, ctx.out.warn)
+    if site.kind == "cloudlab":
+        raise CctlError("a CloudLab node cannot be deleted on its own; terminate its experiment instead",
+                        hint=f"cctl down {server['experiment']} -s {site.name}")
     if not ctx.confirm(f"Delete server '{server.name}' on {site.name}?"):
         return 1
     released = delete_server(site, server, release_ips=args.release_ip)
@@ -190,7 +199,7 @@ def cmd_delete(ctx, args):
 
 
 def cmd_wait(ctx, args):
-    site, server = find_server(ctx.sites(), args.server, ctx.out.warn)
+    site, server = find_server(ctx.sites(kind="chameleon"), args.server, ctx.out.warn)
     server = wait_server(site, server, timeout=args.timeout, log=ctx.out.info)
     row = server_row(site, server)
     if args.ssh and row["floating_ip"]:
@@ -200,13 +209,18 @@ def cmd_wait(ctx, args):
 
 def cmd_reboot(ctx, args):
     site, server = find_server(ctx.sites(), args.server, ctx.out.warn)
+    if site.kind == "cloudlab":
+        action = "powercycle" if args.hard else "reboot"
+        site.node_action(server["experiment_id"], server["client_id"], action)
+        ctx.out.info(f"{action} requested for {server['name']}")
+        return
     site.call(lambda: site.conn.compute.reboot_server(server, "HARD" if args.hard else "SOFT"), "reboot")
     ctx.out.info(f"reboot requested for {server.name}")
 
 
 def cmd_ips_list(ctx, args):
     rows = []
-    for site, result, err in run_parallel(ctx.sites(), list_fips):
+    for site, result, err in run_parallel(ctx.sites(kind="chameleon"), list_fips):
         if err:
             ctx.out.warn(f"{site.name}: {err}")
         else:
@@ -215,26 +229,26 @@ def cmd_ips_list(ctx, args):
 
 
 def cmd_ips_attach(ctx, args):
-    site, server = find_server(ctx.sites(), args.server, ctx.out.warn)
+    site, server = find_server(ctx.sites(kind="chameleon"), args.server, ctx.out.warn)
     fip = attach_fip(site, server, ip=args.ip)
     ctx.out.info(f"{fip.floating_ip_address} -> {server.name}")
     ctx.out.obj({"site": site.name, "ip": fip.floating_ip_address, "server": server.name})
 
 
 def cmd_ips_detach(ctx, args):
-    site = ctx.one_site()
+    site = ctx.one_site(kind="chameleon")
     detach_fip(site, args.ip)
     ctx.out.info(f"detached {args.ip}")
 
 
 def cmd_ips_create(ctx, args):
-    site = ctx.one_site()
+    site = ctx.one_site(kind="chameleon")
     fip = allocate_fip(site)
     ctx.out.obj({"site": site.name, "ip": fip.floating_ip_address, "id": fip.id})
 
 
 def cmd_ips_release(ctx, args):
-    site = ctx.one_site()
+    site = ctx.one_site(kind="chameleon")
     if not ctx.confirm(f"Release floating IP {args.ip} on {site.name}?"):
         return 1
     release_fip(site, args.ip)
@@ -243,7 +257,7 @@ def cmd_ips_release(ctx, args):
 
 def cmd_images(ctx, args):
     rows = []
-    for site, imgs, err in run_parallel(ctx.sites(), lambda s: list(s.conn.image.images())):
+    for site, imgs, err in run_parallel(ctx.sites(kind="chameleon"), lambda s: list(s.conn.image.images())):
         if err:
             ctx.out.warn(f"{site.name}: {err}")
             continue
@@ -258,7 +272,7 @@ def cmd_images(ctx, args):
 
 def cmd_keys(ctx, args):
     rows = []
-    for site, keys, err in run_parallel(ctx.sites(), lambda s: list(s.conn.compute.keypairs())):
+    for site, keys, err in run_parallel(ctx.sites(kind="chameleon"), lambda s: list(s.conn.compute.keypairs())):
         if err:
             ctx.out.warn(f"{site.name}: {err}")
             continue

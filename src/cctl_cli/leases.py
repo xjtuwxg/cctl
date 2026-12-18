@@ -74,7 +74,7 @@ def lease_row(site: Site, lease: dict) -> dict:
         "status": lease.get("status"),
         "degraded": lease.get("degraded"),
         "resources": "; ".join(describe_reservation(r) for r in lease.get("reservations", [])) or lease.get("_resources"),
-        "node_type": node_type_of(lease),
+        "node_type": node_type_of(lease) or lease.get("_node_type"),
         "start": start,
         "end": end,
         "remaining": remaining,
@@ -86,7 +86,10 @@ def lease_row(site: Site, lease: dict) -> dict:
 
 def list_leases(site: Site, allow_fallback: bool = True) -> list[dict]:
     """Leases of the project. If the policy denies the lease API, reconstruct
-    the user's leases from the (readable) host allocations instead."""
+    the user's leases from the (readable) host allocations instead.
+    On CloudLab the experiments play the role of leases."""
+    if site.kind == "cloudlab":
+        return site.list_leases()
     try:
         return site.call(lambda: site.blazar.lease.list(), "lease list")
     except PolicyDenied:
@@ -132,11 +135,13 @@ def resolve_lease(sites: list[Site], name_or_id: str, warn=None) -> tuple[Site, 
                        hint="see: cctl leases")
     if len(matches) > 1:
         raise Ambiguous(f"lease '{name_or_id}' exists on several sites: " + ", ".join(s.name for s, _ in matches),
-                        hint="add --site uc|tacc")
+                        hint="add --site " + "|".join(s.name for s, _ in matches))
     return matches[0]
 
 
 def get_lease(site: Site, lease_id: str) -> dict:
+    if site.kind == "cloudlab":
+        return site.get_experiment(lease_id)
     return site.call(lambda: site.blazar.lease.get(lease_id), f"lease show {lease_id}")
 
 
@@ -173,11 +178,18 @@ def create_lease(site: Site, name: str, start: datetime, end: datetime, reservat
                                                       before_end=before_end), "lease create")
 
 
-def set_end(site: Site, lease: dict, new_end: datetime) -> dict:
+def set_end(site: Site, lease: dict, new_end: datetime, reason: str | None = None) -> dict:
+    if site.kind == "cloudlab":
+        from .cloudlab import experiment_as_lease
+
+        return experiment_as_lease(site.extend_experiment(lease["id"], new_end, reason))
     return site.call(lambda: site.blazar.lease.update(lease["id"], end_date=to_blazar(new_end)), "lease update")
 
 
 def delete_lease(site: Site, lease_id: str) -> None:
+    if site.kind == "cloudlab":
+        site.terminate_experiment(lease_id)
+        return
     site.call(lambda: site.blazar.lease.delete(lease_id), "lease delete")
 
 

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import __version__
 from .cloud import Site
+from .cloudlab import CloudLabSite
 from .config import Defaults, Profile, config_dir, load_defaults, load_profiles, select_profiles
 from .errors import CctlError
 from .output import Output
@@ -38,32 +39,46 @@ class Context:
     def defaults(self) -> Defaults:
         return load_defaults(self.config_dir)
 
-    def site(self, profile: Profile) -> Site:
+    def site(self, profile: Profile):
         if profile.name not in self._site_cache:
-            self._site_cache[profile.name] = Site(profile)
+            cls = CloudLabSite if profile.kind == "cloudlab" else Site
+            self._site_cache[profile.name] = cls(profile)
         return self._site_cache[profile.name]
 
-    def sites(self, selector: str | None = None, *, single: bool = False, default_all: bool = True) -> list[Site]:
+    def sites(self, selector: str | None = None, *, single: bool = False, default_all: bool = True,
+              kind: str | None = None) -> list:
         """Resolve ``--site``. ``single=True`` demands exactly one site (uses the
-        configured default when only one profile exists or ``defaults.site`` is set)."""
+        configured default when only one profile exists or ``defaults.site`` is set).
+        ``kind`` restricts the command to one provider ("chameleon" or "cloudlab"):
+        other sites are skipped, unless nothing is left, which is an error."""
         selector = selector or getattr(self.args, "site", None)
+        candidates = [p for p in self.profiles if not kind or p.kind == kind]
+        if kind and not candidates:
+            raise CctlError(f"this command needs a {kind} site and none is configured",
+                            hint="configured sites: " + ", ".join(f"{p.name} ({p.kind})" for p in self.profiles))
         if single and not selector:
-            if len(self.profiles) == 1:
-                selector = self.profiles[0].name
+            if len(candidates) == 1:
+                selector = candidates[0].name
             elif self.defaults.site:
                 selector = self.defaults.site
             else:
                 raise CctlError(
-                    "this command needs one site: pass --site " + "|".join(p.name for p in self.profiles),
+                    "this command needs one site: pass --site " + "|".join(p.name for p in candidates),
                     hint="or set `site = \"uc\"` under [defaults] in " + str(self.config_dir / "config.toml"),
                 )
         profiles = select_profiles(self.profiles, selector, default="all" if default_all else self.defaults.site)
+        if kind:
+            skipped = [p.name for p in profiles if p.kind != kind]
+            profiles = [p for p in profiles if p.kind == kind]
+            if not profiles:
+                raise CctlError(f"this command only works on {kind} sites, not on: " + ", ".join(skipped),
+                                hint=f"{kind} sites: " + ", ".join(p.name for p in candidates))
         if single and len(profiles) != 1:
             raise CctlError("this command needs exactly one site, got: " + ", ".join(p.name for p in profiles))
         return [self.site(p) for p in profiles]
 
-    def one_site(self, selector: str | None = None) -> Site:
-        return self.sites(selector, single=True)[0]
+    def one_site(self, selector: str | None = None, kind: str | None = None):
+        return self.sites(selector, single=True, kind=kind)[0]
 
     def confirm(self, prompt: str) -> bool:
         if getattr(self.args, "yes", False):
@@ -77,19 +92,20 @@ class Context:
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-s", "--site", default=argparse.SUPPRESS,
-                        help="site profile(s): uc, tacc, kvm, 'all' or a comma list (default: all for read commands)")
+                        help="site profile(s): uc, tacc, kvm, cloudlab, 'all' or a comma list (default: all for read commands)")
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="machine-readable JSON on stdout")
     common.add_argument("-y", "--yes", action="store_true", default=argparse.SUPPRESS, help="do not ask for confirmation")
     common.add_argument("-q", "--quiet", action="store_true", default=argparse.SUPPRESS, help="suppress progress messages")
 
     parser = argparse.ArgumentParser(
         prog="cctl",
-        description="Chameleon Cloud control: find hardware, reserve it, launch bare-metal servers, keep leases alive.",
+        description="Research testbed control (Chameleon Cloud, CloudLab): find hardware, reserve it, "
+                    "launch bare-metal servers, keep leases alive.",
         epilog="Run 'cctl <command> --help' for details. Agents: add --json to any command.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"cctl {__version__}")
-    parser.add_argument("--config-dir", help="directory with <site>.sh RC files (default: $CCTL_CONFIG_DIR or ~/.config/cctl)")
+    parser.add_argument("--config-dir", help="directory with site profiles: <site>.sh RC files, <site>.toml (default: $CCTL_CONFIG_DIR or ~/.config/cctl)")
     parser.add_argument("--debug", action="store_true", help="show tracebacks")
     # Global copies of the common flags so `cctl -s uc leases` and `cctl leases -s uc` both work.
     parser.add_argument("-s", "--site", default=None, help=argparse.SUPPRESS)
@@ -100,9 +116,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     sub.required = True
 
-    from . import cmd_config, cmd_hardware, cmd_leases, cmd_servers, cmd_workflows, cmd_ssh
+    from . import cmd_cloudlab, cmd_config, cmd_hardware, cmd_leases, cmd_servers, cmd_workflows, cmd_ssh
 
-    for mod in (cmd_workflows, cmd_hardware, cmd_leases, cmd_servers, cmd_config, cmd_ssh):
+    for mod in (cmd_workflows, cmd_hardware, cmd_leases, cmd_servers, cmd_cloudlab, cmd_config, cmd_ssh):
         mod.register(sub, [common])
     return parser
 

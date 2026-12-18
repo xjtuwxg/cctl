@@ -1,0 +1,15 @@
+# CloudLab site profile. Copy to ~/.config/cctl/cloudlab.toml (the file name is the site name for -s).
+provider = "cloudlab"
+project = "MyProject"              # your CloudLab project; --project overrides it
+
+# Portal API token: log in at https://www.cloudlab.us, click your name (top right) ->
+# "Portal API Token", save the downloaded file in this directory and chmod 600 it.
+# Tokens last about two months: `cctl config check` shows the expiry,
+# `cctl config refresh-token -s cloudlab` replaces it with a fresh one.
+token_file = "cloudlab.token"      # relative to this directory, or an absolute path
+
+# Optional
+# portal_url = "https://boss.emulab.net:43794"
+# profile = "PortalProfiles/small-lan"   # default profile for `up` / `leases create`
+# ssh_user = "myuser"                    # default: the experiment's creator
+# group = "subgroup"

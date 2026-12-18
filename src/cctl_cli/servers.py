@@ -59,6 +59,8 @@ def image_names(site: Site) -> dict[str, str]:
 
 
 def list_servers(site: Site) -> list[dict]:
+    if site.kind == "cloudlab":
+        return site.list_servers()
     servers = list(site.call(lambda: site.conn.compute.servers(details=True), "server list"))
     names = image_names(site) if servers else {}
     return [server_row(site, s, names) for s in servers]
@@ -76,18 +78,28 @@ def all_servers(sites: list[Site], warn=None) -> list[dict]:
 
 
 def find_server(sites: list[Site], name_or_id: str, warn=None) -> tuple[Site, Any]:
+    """Returns (site, server). On Chameleon the server is an openstacksdk object,
+    on CloudLab it is the node's row dict; callers branch on ``site.kind``."""
+    def fetch(s):
+        if s.kind == "cloudlab":
+            return s.list_servers()
+        return list(s.conn.compute.servers(details=True))
+
     hits = []
-    for site, servers, err in run_parallel(sites, lambda s: list(s.conn.compute.servers(details=True))):
+    for site, servers, err in run_parallel(sites, fetch):
         if err:
             if warn:
                 warn(f"{site.name}: {err}")
             continue
-        hits.extend((site, s) for s in servers if name_or_id in (s.name, s.id))
+        if site.kind == "cloudlab":
+            hits.extend((site, r) for r in servers if name_or_id in (r["name"], r["id"], r.get("hostname")))
+        else:
+            hits.extend((site, s) for s in servers if name_or_id in (s.name, s.id))
     if not hits:
         raise NotFound(f"server '{name_or_id}' not found on " + ", ".join(s.name for s in sites), hint="see: cctl servers")
     if len(hits) > 1:
         raise Ambiguous(f"server '{name_or_id}' exists on several sites: " + ", ".join(s.name for s, _ in hits),
-                        hint="add --site uc|tacc")
+                        hint="add --site " + "|".join(s.name for s, _ in hits))
     return hits[0]
 
 

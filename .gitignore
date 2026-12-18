@@ -10,3 +10,7 @@ __pycache__/
 build/
 dist/
 .venv/
+cloudlab.toml
+*.token
+.pytest_cache/
+uv.lock

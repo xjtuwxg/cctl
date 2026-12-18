@@ -24,6 +24,8 @@ def _is_policy_error(exc: BaseException) -> bool:
 
 
 class Site:
+    kind = "chameleon"
+
     def __init__(self, profile: Profile):
         profile.validate()
         self.profile = profile

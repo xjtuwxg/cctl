@@ -52,7 +52,8 @@ def _window(args) -> tuple[datetime, timedelta]:
 
 def _collect(ctx, args):
     start, dur = _window(args)
-    sites = ctx.sites()
+    sites = ctx.sites(kind="chameleon")
+    _cloudlab_note(ctx)
     hosts = []
     for site, result, err in run_parallel(sites, fetch_hosts):
         if err:
@@ -60,6 +61,13 @@ def _collect(ctx, args):
             continue
         hosts.extend(h for h in result if host_matches(h, args.node_type, True if args.gpu else None, args.contains))
     return hosts, start, dur
+
+
+def _cloudlab_note(ctx):
+    """The Portal API has no hardware inventory, so `nodes` covers Chameleon only."""
+    if not ctx.out.as_json and any(p.kind == "cloudlab" for p in ctx.profiles):
+        ctx.out.info("CloudLab sites are not listed: its API has no hardware inventory. Browse "
+                     "https://www.cloudlab.us/resinfo.php or ask 'cctl reservations search -t TYPE --cluster C -d 1d'")
 
 
 def cmd_types(ctx, args):
@@ -85,7 +93,7 @@ def cmd_list(ctx, args):
 
 
 def cmd_show(ctx, args):
-    for site, hosts, err in run_parallel(ctx.sites(), fetch_hosts):
+    for site, hosts, err in run_parallel(ctx.sites(kind="chameleon"), fetch_hosts):
         if err:
             ctx.out.warn(f"{site.name}: {err}")
             continue
@@ -99,4 +107,4 @@ def cmd_show(ctx, args):
                 ctx.out.obj(data)
                 return 0
     from .errors import NotFound
-    raise NotFound(f"node '{args.node}' not found on " + ", ".join(s.name for s in ctx.sites()))
+    raise NotFound(f"node '{args.node}' not found on " + ", ".join(s.name for s in ctx.sites(kind="chameleon")))
