@@ -187,3 +187,36 @@ def test_refresh_token_rewrites_file(run):
     rc, _, _ = run("config", "refresh-token", "--json")
     path = run.dir / "cloudlab.token"
     assert rc == 0 and path.read_text() == "fresh\n" and (path.stat().st_mode & 0o777) == 0o600
+
+
+MANIFEST = """<rspec xmlns="http://www.geni.net/resources/rspec/3" xmlns:emulab="http://www.protogeni.net/resources/rspec/ext/emulab/1" type="manifest">
+  <node client_id="node0" component_id="urn:publicid:IDN+utah.cloudlab.us+node+ms1026">
+    <sliver_type name="raw-pc"/><hardware_type name="m510"/>
+    <emulab:vnode name="ms1026" hardware_type="m510"/>
+    <host name="node0.exp1.proj-PG0.utah.cloudlab.us" ipv4="128.110.217.141"/>
+    <services><login authentication="ssh-keys" hostname="ms1026.utah.cloudlab.us" port="22" username="alice"/>
+              <login authentication="ssh-keys" hostname="ms1026.utah.cloudlab.us" port="22" username="bob"/></services>
+  </node>
+</rspec>"""
+
+
+def test_placeholder_hosts_are_filled_from_manifest(run):
+    """The live API answers '<notyet>' for hostname/ipv4; the manifest has the truth."""
+    urn = "urn:publicid:IDN+utah.cloudlab.us+authority+cm"
+    exp = dict(EXP, bindings={"nodeCount": "1"}, aggregates={urn: {"urn": urn, "name": None, "status": "ready", "nodes": [
+        {"urn": urn, "client_id": "node0", "hostname": "<notyet>", "ipv4": "<notyet>", "status": "ready"}]}})
+    run.http.routes[("GET", "/experiments")] = Resp(200, {"experiments": [exp]})
+    run.http.routes[("GET", f"/experiments/{EXP['id']}/manifests")] = Resp(200, {urn: MANIFEST})
+    rc, out, _ = run("servers", "--json")
+    (row,) = json.loads(out)
+    assert rc == 0 and row["ssh"] == "alice@ms1026.utah.cloudlab.us"
+    assert (row["floating_ip"], row["flavor"], row["cluster"]) == ("128.110.217.141", "m510", "utah")
+
+
+def test_placeholder_without_manifest_gives_no_address(run):
+    urn = "urn:publicid:IDN+utah.cloudlab.us+authority+cm"
+    exp = dict(EXP, aggregates={urn: {"urn": urn, "nodes": [{"client_id": "node0", "hostname": "<notyet>", "ipv4": "<notyet>"}]}})
+    run.http.routes[("GET", "/experiments")] = Resp(200, {"experiments": [exp]})
+    rc, out, _ = run("servers", "--json")
+    (row,) = json.loads(out)
+    assert rc == 0 and row["floating_ip"] is None and row["hostname"] is None and row["ssh"] is None

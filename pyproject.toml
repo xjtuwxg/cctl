@@ -3,7 +3,7 @@
 # package is published as `cctl-cli`; the installed command is still `cctl`.
 name = "cctl-cli"
 dynamic = ["version"]
-description = "cctl: command-line control for research testbeds (Chameleon Cloud, CloudLab): find hardware, reserve it, launch bare-metal nodes, keep leases alive. Agent friendly (--json)."
+description = "cctl: control Chameleon Cloud and CloudLab from the command line: find hardware, reserve it, launch bare-metal nodes, keep leases alive. Agent friendly (--json)."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -33,6 +33,8 @@ dependencies = [
 Homepage = "https://github.com/xjtuwxg/cctl"
 Repository = "https://github.com/xjtuwxg/cctl"
 Issues = "https://github.com/xjtuwxg/cctl/issues"
+Changelog = "https://github.com/xjtuwxg/cctl/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/xjtuwxg/cctl#readme"
 
 [project.scripts]
 cctl = "cctl_cli.cli:main"
@@ -52,7 +54,7 @@ path = "src/cctl_cli/__init__.py"
 packages = ["src/cctl_cli"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "docs", "README.md", "AGENTS.md", "LICENSE", "*.example"]
+include = ["src", "tests", "docs", "README.md", "AGENTS.md", "CHANGELOG.md", "LICENSE", "*.example"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

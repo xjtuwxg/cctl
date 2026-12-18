@@ -1,7 +1,8 @@
 # SSH instance management
 
 All SSH helpers live under `cctl ssh [USER@]HOST <action>`. The login user defaults to
-`cc` (the account on Chameleon images). Options placed before the action: `-u USER`,
+`cc` (the account on Chameleon images); on CloudLab log in as your CloudLab user, e.g.
+`cctl ssh alice@ms1026.utah.cloudlab.us status`. Options placed before the action: `-u USER`,
 `-p PORT`, `-i KEYFILE`, `-o SSHOPTION` (repeatable), `-R` (drop the old host key first).
 
 ```sh

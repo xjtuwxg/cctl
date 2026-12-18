@@ -46,6 +46,8 @@ CLUSTERS = {
     "mass": "urn:publicid:IDN+cloudlab.umass.edu+authority+cm",
 }
 
+_CLUSTER_NAMES = {urn: name for name, urn in CLUSTERS.items()}
+
 FAILED_STATES = ("failed", "terminated", "terminating", "canceled", "cancelled")
 
 
@@ -185,7 +187,31 @@ class CloudLabSite:
         return list(data.get("experiments", data) if isinstance(data, dict) else data)
 
     def get_experiment(self, exp_id: str) -> dict:
-        return self.request("GET", f"/experiments/{exp_id}", elaborate=True, what=f"experiment get {exp_id}")
+        exp = self.request("GET", f"/experiments/{exp_id}", elaborate=True, what=f"experiment get {exp_id}")
+        return self.fill_hosts(exp)
+
+    def fill_hosts(self, exp: dict) -> dict:
+        """The experiment record carries '<notyet>' instead of node addresses; the
+        real hostname, IP and hardware type are in the manifests. Fill them in."""
+        nodes = [n for _, n in experiment_nodes(exp)]
+        if not nodes or all(_real(n.get("hostname")) for n in nodes) or not exp.get("id"):
+            return exp
+        try:
+            manifests = self.request("GET", f"/experiments/{exp['id']}/manifests", what="manifest get") or {}
+        except CctlError:
+            return exp
+        found: dict[str, dict] = {}
+        for xml in manifests.values() if isinstance(manifests, dict) else []:
+            found.update(parse_manifest(xml))
+        for n in nodes:
+            info = found.get(n.get("client_id"))
+            for key in ("hostname", "ipv4"):
+                if not _real(n.get(key)):
+                    n[key] = (info or {}).get(key)
+            if info:
+                n["hardware_type"] = info.get("hardware_type")
+                n["fqdn"] = info.get("fqdn")
+        return exp
 
     def create_experiment(self, body: dict) -> dict:
         return self.request("POST", "/experiments", body=body, what="experiment create")
@@ -230,7 +256,7 @@ class CloudLabSite:
                     e = self.get_experiment(e["id"])
                 except CctlError:
                     pass
-            rows.extend(node_rows(self, e))
+            rows.extend(node_rows(self, self.fill_hosts(e)))
         return rows
 
     # -- reservation groups -------------------------------------------------
@@ -253,6 +279,41 @@ class CloudLabSite:
 def hours(seconds: float) -> int:
     """The API counts whole hours; round up so the user never gets less than asked."""
     return max(1, math.ceil(seconds / 3600))
+
+
+def _real(value) -> bool:
+    """False for missing values and for the API's '<notyet>' placeholder."""
+    return bool(value) and not str(value).startswith("<")
+
+
+def parse_manifest(xml: str) -> dict[str, dict]:
+    """client_id -> {hostname, ipv4, fqdn, hardware_type} from a manifest rspec.
+    `hostname` is the login host (the physical node), which is what ssh needs."""
+    import html
+    import xml.etree.ElementTree as ET
+
+    if xml.lstrip().startswith("&lt;"):
+        xml = html.unescape(xml)
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return {}
+    out: dict[str, dict] = {}
+    for node in root.iter():
+        if node.tag.rsplit("}", 1)[-1] != "node" or not node.get("client_id"):
+            continue
+        info: dict = {}
+        for el in node.iter():
+            tag = el.tag.rsplit("}", 1)[-1]
+            if tag == "host":
+                info["fqdn"], info["ipv4"] = el.get("name"), el.get("ipv4")
+            elif tag == "login" and "hostname" not in info:
+                info["hostname"] = el.get("hostname")
+            elif tag == "hardware_type":
+                info["hardware_type"] = el.get("name")
+        info.setdefault("hostname", info.get("fqdn"))
+        out[node.get("client_id")] = info
+    return out
 
 
 def experiment_nodes(exp: dict) -> list[tuple[dict, dict]]:
@@ -290,7 +351,8 @@ def node_rows(site: CloudLabSite, exp: dict) -> list[dict]:
     user = site.ssh_user or exp.get("creator")
     rows = []
     for agg, n in experiment_nodes(exp):
-        host, ip = n.get("hostname"), n.get("ipv4")
+        host = n.get("hostname") if _real(n.get("hostname")) else None
+        ip = n.get("ipv4") if _real(n.get("ipv4")) else None
         addr = host or ip
         rows.append({
             "site": site.name,
@@ -304,13 +366,13 @@ def node_rows(site: CloudLabSite, exp: dict) -> list[dict]:
             "hostname": host,
             "image": b.get("osImage"),
             "image_id": None,
-            "flavor": b.get("phystype"),
+            "flavor": n.get("hardware_type") or b.get("phystype"),
             "key_name": None,
             "created": exp.get("created_at"),
             "ssh": f"{user}@{addr}" if user and addr else addr,
             "experiment": exp.get("name"),
             "experiment_id": exp.get("id"),
             "client_id": n.get("client_id"),
-            "cluster": agg.get("name") or agg.get("urn"),
+            "cluster": agg.get("name") or _CLUSTER_NAMES.get(agg.get("urn"), agg.get("urn")),
         })
     return rows

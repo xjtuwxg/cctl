@@ -66,8 +66,8 @@ def _collect(ctx, args):
 def _cloudlab_note(ctx):
     """The Portal API has no hardware inventory, so `nodes` covers Chameleon only."""
     if not ctx.out.as_json and any(p.kind == "cloudlab" for p in ctx.profiles):
-        ctx.out.info("CloudLab sites are not listed: its API has no hardware inventory. Browse "
-                     "https://www.cloudlab.us/resinfo.php or ask 'cctl reservations search -t TYPE --cluster C -d 1d'")
+        ctx.out.info("CloudLab is not listed (its API has no hardware inventory); free nodes per type are at "
+                     "https://www.cloudlab.us/cluster-status.php, your own nodes under 'cctl servers'")
 
 
 def cmd_types(ctx, args):

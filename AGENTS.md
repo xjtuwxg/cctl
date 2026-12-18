@@ -1,6 +1,7 @@
 # Driving cctl from an agent
 
-`cctl` is designed to be called by an LLM agent. Rules of the road:
+`cctl` (PyPI package `cctl-cli`) controls Chameleon Cloud and CloudLab and is designed to be
+called by an LLM agent. Rules of the road:
 
 1. **Always pass `--json`.** Data goes to stdout as JSON; progress and warnings go to stderr.
    Errors are `{"error": "...", "hint": "..."}` on stderr with a non-zero exit code:
@@ -82,6 +83,17 @@ cctl reservations search -s cloudlab -t d430 -c 4 --cluster emulab -d 2d --json
 cctl down exp1 -y --json
 ```
 
+- `leases create` on CloudLab already boots the nodes; add `--wait`, or use `up`, which also
+  waits for SSH. There is no `servers create` step.
+- A server row has `hostname`, `floating_ip` (the public IPv4) and `ssh` (`user@hostname`).
+  Until the experiment is `ready` these are null.
+- A request for hardware that is busy or not permitted is accepted and then turns `failed`
+  within about a minute. The API gives no reason; tell the user to open the experiment's
+  status page in the portal, and remove the failed experiment with `cctl down NAME -y`.
+- There is no way to list free CloudLab hardware from the CLI. `reservations search`
+  returns the earliest window that can be *reserved*, which is days ahead even for idle
+  types, so do not read it as current availability. Ask the user which type to use, or
+  point them at https://www.cloudlab.us/cluster-status.php.
 - `nodes`, `ips`, `images`, `keys`, `servers create|delete|wait` are Chameleon only and exit
   with code 1 when pointed at a CloudLab site.
 - Exit code 3 on CloudLab means the Portal API token is missing, expired or revoked: stop
@@ -90,9 +102,12 @@ cctl down exp1 -y --json
 - Long extensions are not granted automatically; the lease's `end` in the reply is what
   was actually granted.
 
+More in [docs/cloudlab.md](docs/cloudlab.md).
+
 ## Things to know
 
 - Lease dates in JSON are ISO-8601 UTC; `remaining` is a human string.
+- `cctl config list --json` shows every site with its `provider` (`chameleon` or `cloudlab`).
 - `nodes` merges Blazar's host list with Chameleon's public hardware catalogue
   (cached 24 h in `~/.cache/cctl/`); GPU model, RAM and CPU counts come from the catalogue.
 - If `cctl config check` shows `BLAZAR LEASES: DENIED`, the application credential lacks
