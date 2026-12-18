@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.0
+## 0.2.0
 
 First release on PyPI, as `cctl-cli`. The command is still `cctl`.
 
@@ -19,8 +19,9 @@ First release on PyPI, as `cctl-cli`. The command is still `cctl`.
   `uv tool install --force --editable .`
 - Added a test suite, an MIT license and a GitHub workflow that publishes releases to PyPI.
 
-## 2.0.0
+## 0.1.0 (not published)
 
-Rewrite of the original Bash script as a Python package: OpenStack and Blazar through
-their SDKs, hardware search with availability windows, `up` / `down` workflows, `--json`
-output for agents, and the SSH helpers ported from the Bash version.
+The Python rewrite of the original Bash script, labelled 2.0.0 in the git history before
+the project had releases: OpenStack and Blazar through their SDKs, hardware search with
+availability windows, `up` / `down` workflows, `--json` output for agents, and the SSH
+helpers ported from the Bash version.
