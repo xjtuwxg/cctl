@@ -36,3 +36,30 @@ def test_openrc_is_parsed_not_sourced(tmp_path):
     assert env == {"OS_AUTH_URL": "https://chi.uc.chameleoncloud.org:5000/v3", "OS_REGION_NAME": "CHI@UC"}
     assert site_slug(env["OS_AUTH_URL"], "") == "uc"
     assert site_slug("https://kvm.tacc.chameleoncloud.org:5000/v3", "") == "kvm"
+
+
+def _uc(name):
+    from pathlib import Path
+
+    from cctl_cli.config import Profile
+
+    return Profile(name=name, path=Path(f"{name}.sh"),
+                   env={"OS_AUTH_URL": "https://chi.uc.chameleoncloud.org:5000/v3", "OS_REGION_NAME": "CHI@UC"})
+
+
+def test_site_name_wins_over_slug():
+    from cctl_cli.config import select_profiles
+
+    uc, other = _uc("uc"), _uc("app-cred-uc-unrestricted-openrc")
+    assert select_profiles([other, uc], "uc") == [uc]
+    assert select_profiles([other, uc], "app-cred-uc-unrestricted-openrc") == [other]
+    assert select_profiles([other, uc], "UC") == [uc]
+
+
+def test_slug_selects_every_profile_on_the_site():
+    from cctl_cli.config import select_profiles
+
+    a, b = _uc("uc-a"), _uc("uc-b")
+    assert select_profiles([a, b], "uc") == [a, b]
+    with pytest.raises(CctlError):
+        select_profiles([a, b], "tacc")

@@ -182,7 +182,10 @@ def select_profiles(profiles: list[Profile], selector: str | None, default: str 
     wanted = [s.strip().lower() for s in selector.split(",") if s.strip()]
     chosen: list[Profile] = []
     for w in wanted:
-        match = [p for p in profiles if p.name.lower() == w or p.slug == w]
+        # A site's own name wins: with uc.sh and another-uc-cred.sh both on CHI@UC,
+        # `-s uc` means uc.sh. The slug selects every profile on that site only when
+        # no profile has that name.
+        match = [p for p in profiles if p.name.lower() == w] or [p for p in profiles if p.slug == w]
         if not match:
             raise CctlError(
                 f"unknown site '{w}'",

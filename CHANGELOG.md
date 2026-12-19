@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `-s NAME` picks the site file with that exact name before matching by region slug, so
+  with `uc.sh` and a second CHI@UC credential, `-s uc` now means `uc.sh` instead of both
+  (which made create commands refuse). A slug still selects every site file on that
+  region when no file has that name.
+
 ## 0.2.0
 
 First release on PyPI, as `cctl-cli`. The command is still `cctl`.

@@ -74,7 +74,8 @@ class Context:
                 raise CctlError(f"this command only works on {kind} sites, not on: " + ", ".join(skipped),
                                 hint=f"{kind} sites: " + ", ".join(p.name for p in candidates))
         if single and len(profiles) != 1:
-            raise CctlError("this command needs exactly one site, got: " + ", ".join(p.name for p in profiles))
+            raise CctlError("this command needs exactly one site, got: " + ", ".join(p.name for p in profiles),
+                            hint="pick one with -s NAME: " + ", ".join(p.name for p in profiles))
         return [self.site(p) for p in profiles]
 
     def one_site(self, selector: str | None = None, kind: str | None = None):
